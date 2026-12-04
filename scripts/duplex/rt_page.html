@@ -1,0 +1,64 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>나쵸 전이중</title><style>
+body{font-family:-apple-system,system-ui,sans-serif;margin:0;background:#f6f4ef;color:#1d1d1b}
+main{max-width:720px;margin:0 auto;padding:0 20px 28px}header{position:sticky;top:0;background:#f6f4ef;margin:0 -20px;padding:20px 20px 10px;z-index:1}
+h1{font-size:22px;margin:0 0 6px}.muted{color:#6b6860;font-size:14px;line-height:1.5}
+button{display:block;width:100%;border:0;border-radius:14px;padding:16px;font-size:18px;margin:12px 0 8px;background:#1d1d1b;color:#fff}
+button.on{background:#b3412e}#log{display:flex;flex-direction:column;gap:10px;font-size:18px;line-height:1.55;margin-top:6px}
+.b{max-width:84%;padding:9px 14px 11px;border-radius:16px}.b small{display:block;font-size:12px;opacity:.65}
+.u{align-self:flex-end;background:#3d5a80;color:#fff;border-bottom-right-radius:4px}
+.n{align-self:flex-start;background:#fff;box-shadow:0 0 0 1px #e4dfd3;border-bottom-left-radius:4px}
+.c{align-self:center;max-width:92%;font-size:13px;color:#7a5a2e;background:#efe9da;padding:4px 11px;border-radius:10px}.c.cut{color:#b3412e}
+</style></head><body><main>
+<header><h1>나쵸 전이중</h1>
+<p class="muted">시작을 누르고 말을 걸어 보세요. 나쵸가 듣다가 대답하고, 말하는 중에 끼어들면 멈춰요. 이어폰을 쓰면 더 잘 돼요.</p>
+<button id="go">시작</button><input id="f" type="file" accept="audio/*" style="display:none">
+<div id="s" class="muted"></div></header><div id="log"></div></main>
+<script>
+const go=document.getElementById('go'),s=document.getElementById('s'),log=document.getElementById('log');
+const qs=new URLSearchParams(location.search),fileMode=qs.has('file'),srcUrl=qs.get('src'),mute=qs.has('mute');let ws,ctx,stopAll,stats={up:0,down:0,dry:0};
+const capture=`class C extends AudioWorkletProcessor{process(i){if(i[0][0])this.port.postMessage(i[0][0].slice());return true}}
+registerProcessor('cap',C);
+class P extends AudioWorkletProcessor{constructor(o){super();this.base=this.pre=o.processorOptions.pre;this.max=o.processorOptions.max;this.q=[];this.cur=null;this.i=0;this.buf=0;this.started=false;this.fin=false;
+this.port.onmessage=e=>{if(e.data==='clear'){this.q=[];this.cur=null;this.buf=0;this.started=false;this.fin=false;return}
+if(e.data==='flush'){if(this.buf>0||this.started)this.fin=true;return}this.q.push(e.data);this.buf+=e.data.length}}
+process(_,o){const out=o[0][0];for(let k=0;k<out.length;k++){if(!this.started){if(this.buf<sampleRate*this.pre&&!this.fin){out[k]=0;continue}this.started=true}
+if(!this.cur||this.i>=this.cur.length){this.cur=this.q.shift();this.i=0;if(!this.cur){out[k]=0;this.started=false;if(!this.fin){this.pre=Math.min(this.max,this.pre+0.15);this.port.postMessage(this.pre.toFixed(2))}else this.pre=Math.max(this.base,this.pre-0.03);this.fin=false;continue}}
+out[k]=this.cur[this.i++];this.buf--}return true}}registerProcessor('play',P);`;
+function resampler(from,to){const r=from/to;let ph=0,last=0;return x=>{const n=x.length,y=new Float32Array(Math.max(0,Math.ceil((n-1-ph)/r))+1);let k=0;
+for(;ph<n-1;ph+=r){const j=Math.floor(ph),f=ph-j;y[k++]=(j<0?last:x[j])*(1-f)+x[j+1]*f}ph-=n;if(n)last=x[n-1];return y.subarray(0,k)}}
+// 받아쓴 글은 어절마다, 나쵸 말은 문장마다 온다 — 같은 사람 말이 이어지는 동안은 말풍선 하나에 이어 붙인다
+let bubble=null,bubbleAt=0;const bottom=()=>scrollTo(0,document.documentElement.scrollHeight);
+function say(cls,who,text){const now=Date.now();if(!bubble||bubble.cls!==cls||(cls==='u'&&now-bubbleAt>2500)){const d=document.createElement('div'),w=document.createElement('small'),t=document.createElement('span');
+d.className='b '+cls;w.textContent=who;d.append(w,t);log.append(d);bubble={cls,t}}
+bubble.t.textContent+=(bubble.t.textContent&&!/^[.?!,…~]+$/.test(text)?' ':'')+text;bubbleAt=now;bottom()}
+function note(cls,text){const d=document.createElement('div');d.className=cls;d.textContent=text;log.append(d);bubble=null;bottom()}
+async function start(source){log.textContent='';bubble=null;ctx=new (window.AudioContext||window.webkitAudioContext)();
+await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([capture],{type:'text/javascript'})));
+const cap=new AudioWorkletNode(ctx,'cap'),play=new AudioWorkletNode(ctx,'play',{processorOptions:{pre:parseFloat(qs.get('buf')||'0.2'),max:parseFloat(qs.get('bufmax')||'0.8')}});if(!mute)play.connect(ctx.destination);else{const g=ctx.createGain();g.gain.value=0;play.connect(g);g.connect(ctx.destination)}
+const mark=(k,t)=>(stats.ev=stats.ev||[]).push([+ctx.currentTime.toFixed(2),k,t||'']);play.port.onmessage=e=>{stats.dry++;mark('dry',e.data)};const src=await source(ctx);src.connect(cap);
+if(!srcUrl&&!fileMode&&!qs.has('gain'))qs.set('gain','0');if(!qs.has('ear'))qs.set('ear','rich');
+ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+location.pathname+'ws?'+qs);ws.binaryType='arraybuffer';
+const up=resampler(ctx.sampleRate,16000),down=resampler(24000,ctx.sampleRate);
+let pend=[],pendN=0;cap.port.onmessage=e=>{const y=up(e.data);pend.push(y);pendN+=y.length;
+if(pendN>=640&&ws.readyState===1){const all=new Float32Array(pendN);let o=0;for(const p of pend){all.set(p,o);o+=p.length}pend=[];pendN=0;
+const i16=new Int16Array(all.length);for(let k=0;k<all.length;k++)i16[k]=Math.max(-1,Math.min(1,all[k]))*32767;ws.send(i16.buffer);stats.up+=i16.length}};
+ws.onmessage=e=>{if(typeof e.data==='string'){const j=JSON.parse(e.data);if(j.type==='heard')say('u','나',j.text);
+else if(j.type==='said'){say('n','나쵸',j.text);mark('said',j.text.slice(0,14))}else if(j.type==='cut'){note('c cut','끼어들어서 나쵸가 멈춤');play.port.postMessage('clear')}
+else if(j.type==='end'){play.port.postMessage('flush');mark('end')}else if(j.type==='idle'){if(bubble&&bubble.cls==='n')bubble=null}
+else if(j.type==='ask')note('c','도구 · '+j.text);else if(j.type==='result')note('c','결과 · '+j.text);else if(j.type==='status')s.textContent=j.text;return}
+const i16=new Int16Array(e.data),f=new Float32Array(i16.length);for(let k=0;k<f.length;k++)f[k]=i16[k]/32768;stats.down+=f.length;
+play.port.postMessage(down(f).slice())};
+ws.onclose=()=>{s.textContent='연결이 끊겼어요';stopAll&&stopAll()};
+stopAll=()=>{try{ws.close()}catch(_){}ctx.close();go.textContent='시작';go.classList.remove('on');stopAll=null};
+go.textContent='끝내기';go.classList.add('on');s.textContent='연결하는 중…'}
+go.onclick=async()=>{if(stopAll){stopAll();return}
+try{if(srcUrl){await start(async c=>{const ab=await c.decodeAudioData(await (await fetch(srcUrl)).arrayBuffer());
+const b=c.createBufferSource();b.buffer=ab;b.start();return b});return}
+if(fileMode){document.getElementById('f').click();return}
+await start(async c=>c.createMediaStreamSource(await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,channelCount:1}})))}
+catch(err){s.textContent='안 됐어요: '+err.message}};
+document.getElementById('f').onchange=async e=>{const file=e.target.files[0];if(!file)return;
+await start(async c=>{const ab=await c.decodeAudioData(await file.arrayBuffer());const b=c.createBufferSource();b.buffer=ab;b.start();return b})};
+window.__stats=stats;
+</script></body></html>

@@ -1,0 +1,15 @@
+__pycache__/
+models/
+demo/
+*.log
+private/
+data/
+*.wav
+*.flac
+*.mp3
+*.pt
+*.safetensors
+*.bin
+*.gguf
+*.jsonl
+*.key
